@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CIO Hot Seat — SPM + EA</title>
+<style>
+  :root{
+    --bg0:#0b1020; --bg1:#0f1630; --card:#131b38; --ink:#eaf2ff; --muted:#9fb1d9; --brand:#3a7afe;
+    --sv:#31b0ff; --ce:#22c55e; --rr:#f59e0b; --th:#8b5cf6; --ss:#ffd166; --danger:#ef4444; --warn:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{ margin:0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; color:var(--ink);
+    background: radial-gradient(1200px 600px at 70% -10%, #1b2552 0%, var(--bg0) 55%) , linear-gradient(160deg, var(--bg1), var(--bg0));
+    overflow:hidden; }
+  .app{ display:grid; grid-template-rows: auto 1fr auto; height:100%; padding:18px; gap:16px; }
+  .topbar{ display:grid; grid-template-columns: 1fr auto; align-items:center; }
+  /* Larger KPI gauges for top space */
+  .kpis{ display:grid; grid-template-columns: repeat(5,minmax(160px,1fr)); gap:14px; }
+  .gauge{ background:linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02)); border-radius:16px; padding:14px; position:relative; box-shadow: 0 0 0 1px rgba(255,255,255,0.05), 0 10px 30px rgba(0,0,0,0.3);} 
+  .gauge h4{ margin:10px 0 0; font-weight:600; font-size:14px; color:var(--muted); letter-spacing:.2px }
+  .gauge svg{ width:100%; height:150px; display:block; }
+  .val{ position:absolute; inset:54px 0 auto 0; text-align:center; font-weight:800; font-size:24px; }
+  .warn{ filter: drop-shadow(0 0 10px var(--warn)); }
+  .crit{ filter: drop-shadow(0 0 14px var(--danger)); animation: shake .35s 2; }
+  @keyframes shake{ 0%{transform:translateX(0)} 25%{transform:translateX(-4px)} 50%{transform:translateX(4px)} 75%{transform:translateX(-2px)} 100%{transform:translateX(0)} }
+
+  .actions{ display:flex; gap:12px; align-items:center; justify-content:flex-end; }
+  .pill{ background:rgba(255,255,255,0.08); padding:8px 12px; border-radius:999px; font-weight:600; box-shadow:inset 0 0 0 1px rgba(255,255,255,0.06); }
+  .pill.warn{ background:rgba(245,158,11,0.16); box-shadow:inset 0 0 0 1px rgba(245,158,11,0.3); }
+  .pill.crit{ background:rgba(239,68,68,0.16); box-shadow:inset 0 0 0 1px rgba(239,68,68,0.3); }
+  .mute{ cursor:pointer; }
+
+  .center{ display:grid; grid-template-rows:auto 1fr; gap:12px; min-height:0 }
+  .card{ background:linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03)); border-radius:18px; padding:26px; box-shadow: 0 10px 40px rgba(0,0,0,0.25), inset 0 0 0 1px rgba(255,255,255,0.06); }
+
+  /* Disruption — centrally aligned, red, fly-in from bottom each round */
+  .disruption{ position:relative; overflow:hidden; text-align:center; color:var(--danger); opacity:0; transform:translateY(100px); transition: all 0.8s ease; }
+  .disruption.show{ opacity:1; transform:translateY(0); }
+  .disruption h2{ margin:0 0 8px; font-size:28px; font-weight:800 }
+  .disruption p{ margin:0; line-height:1.6; font-size:16px }
+
+  /* Smaller option tiles */
+  .choices{ display:grid; grid-template-columns: repeat(3,1fr); gap:10px; }
+  .tile{ position:relative; padding:12px; border-radius:14px; background:linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.02)); box-shadow: 0 0 0 1px rgba(255,255,255,0.05), 0 10px 24px rgba(0,0,0,0.22); cursor:pointer; transition: transform .18s ease, box-shadow .18s ease, background .18s ease; min-height:92px }
+  .tile:hover{ transform:translateY(-3px); box-shadow: 0 0 0 1px rgba(255,255,255,0.12), 0 16px 40px rgba(0,0,0,0.3) }
+  .tile h3{ margin:0 0 6px; font-size:16px; font-weight:700 }
+  .impact{ display:flex; flex-wrap:wrap; gap:6px; margin-top:6px }
+  .chip{ font-size:11px; padding:3px 7px; border-radius:999px; background:rgba(255,255,255,0.06); color:var(--muted); border:1px solid rgba(255,255,255,0.08) }
+  .chip.up::before{ content:"▲ "; color:#a7f3d0 }
+  .chip.down::before{ content:"▼ "; color:#fecaca }
+
+  .footer{ display:grid; grid-template-columns: 1fr auto; align-items:center; gap:12px; }
+  .cta{ display:flex; gap:10px; }
+  button{ appearance:none; padding:12px 16px; border-radius:12px; border:none; font-weight:700; color:white; cursor:pointer; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+  .primary{ background:linear-gradient(180deg, #4f7cff, #3a6bff); }
+  .ghost{ background:transparent; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); color:var(--muted) }
+
+  /* Overlays */
+  .overlay{ position:fixed; inset:0; background:rgba(6,10,24,0.72); backdrop-filter: blur(8px); display:none; align-items:center; justify-content:center; padding:24px; z-index:50 }
+  .overlay.show{ display:flex }
+  .panel{ width:min(920px,90vw); background:linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03)); border-radius:20px; padding:22px; box-shadow: 0 20px 80px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.06) }
+  .panel h2{ margin:0 0 8px }
+  .grid{ display:grid; gap:12px }
+  .grid.cols-3{ grid-template-columns: repeat(3,1fr) }
+  .grid.cols-5{ grid-template-columns: repeat(5,1fr) }
+
+  @media (max-width: 1100px){ .kpis{ grid-template-columns: repeat(3,minmax(160px,1fr)); } .choices{ grid-template-columns: 1fr; } }
+  @media (max-width: 720px){ .kpis{ grid-template-columns: repeat(2,minmax(160px,1fr)); } .val{ inset:58px 0 auto 0; } }
+  /* Intro / Boot Overlay */
+  .intro{ position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; z-index:60;
+          background: radial-gradient(1200px 600px at 30% -10%, #1b2552 0%, var(--bg0) 55%), linear-gradient(160deg, var(--bg1), var(--bg0));
+          overflow:hidden; }
+  .intro::before{ content:""; position:absolute; inset:0; pointer-events:none; opacity:.08;
+    background: repeating-linear-gradient(0deg, #fff 0, #fff 1px, transparent 2px, transparent 5px); }
+  .intro-card{ width:min(980px, 92vw); background:linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03));
+    border-radius:20px; padding:24px; box-shadow: 0 30px 100px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255,255,255,0.08); position:relative; }
+  .intro-hero{ font-size:34px; font-weight:900; letter-spacing:.5px; text-align:center; margin:6px 0 10px; background: linear-gradient(90deg, #d946ef, #ef4444, #f59e0b);
+    -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .intro-sub{ text-align:center; color:var(--muted); margin:0 0 12px; }
+  .intro-grid{ display:grid; grid-template-columns: 1.1fr 1fr; gap:16px; }
+  .intro-pane{ background:linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)); border-radius:14px; padding:14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06); }
+  .intro-pane h4{ margin:0 0 6px; font-size:14px; letter-spacing:.3px; color:#9cc2ff; text-transform:uppercase }
+  .intro-pane p, .intro-pane li{ color:var(--ink); }
+  .intro-pane ul{ margin:8px 0 0 18px }
+  .boot{ margin:6px 0 16px; height:10px; border-radius:999px; background:rgba(255,255,255,0.07); overflow:hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); }
+  .boot > span{ display:block; height:100%; width:0%; background:linear-gradient(90deg, #60a5fa, #22d3ee); animation: bootfill 1.2s ease forwards; }
+  @keyframes bootfill{ to{ width:100% } }
+  .intro-cta{ display:flex; justify-content:flex-end; gap:10px; margin-top:12px }
+  .intro button{ appearance:none; padding:12px 16px; border-radius:12px; border:none; font-weight:800; color:white; cursor:pointer; box-shadow: 0 10px 30px rgba(0,0,0,0.35); }
+  .intro .primary{ background:linear-gradient(180deg, #4f7cff, #3a6bff) }
+  .intro .ghost{ background:transparent; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); color:var(--muted) }
+</style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="CIO Hot Seat">
+    <div class="topbar">
+      <div class="kpis" id="kpiRow" aria-live="polite"></div>
+      <div class="actions">
+        <div class="pill" id="timerPill" aria-live="polite">⏳ 20s</div>
+        <div class="pill mute" id="muteToggle" role="button" tabindex="0" aria-pressed="false" title="Toggle sound">🔊 Sound</div>
+      </div>
+    </div>
+
+    <div class="center">
+      <div class="card disruption" id="disruptionCard" aria-live="assertive">
+        <h2 id="disruptionTitle">—</h2>
+        <p id="disruptionDesc">—</p>
+      </div>
+      <div class="choices" id="choices"></div>
+    </div>
+
+    <div class="footer">
+      <div class="pill" id="roundInfo">Round 1 of 6</div>
+      <div class="cta">
+        <button class="ghost" id="restartBtn" title="Restart">Restart</button>
+        <button class="primary" id="nextBtn" title="Next" disabled>Next</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Intro / Boot-Up Screen -->
+  <div class="intro" id="introScreen" role="dialog" aria-modal="true" aria-labelledby="introTitle">
+    <div class="intro-card">
+      <div class="boot" aria-hidden="true"><span></span></div>
+      <h1 id="introTitle" class="intro-hero">Welcome to the CIO Hot Seat</h1>
+      <p class="intro-sub">Systems online. Your mission: steer the enterprise through six escalating disruptions.</p>
+      <div class="intro-grid">
+        <div class="intro-pane">
+          <h4>Objective</h4>
+          <p>Keep the organization resilient, efficient, and strategic while balancing five KPIs.</p>
+          <h4>How to Play</h4>
+          <ul>
+            <li>Each round shows a disruption in <strong style="color:var(--danger)">red</strong>.</li>
+            <li>Click different options to preview KPI changes; you can try multiple.</li>
+            <li>Click <strong>Next</strong> to commit your choice and continue.</li>
+            <li>Watch the <strong>timer</strong> — if it hits 0, you lose.</li>
+          </ul>
+        </div>
+        <div class="intro-pane">
+          <h4>KPIs</h4>
+          <ul>
+            <li>Strategic Value</li>
+            <li>Cost Efficiency</li>
+            <li>Risk and Resilience</li>
+            <li>Tech Health</li>
+            <li>Stakeholder Satisfaction</li>
+          </ul>
+          <h4>Lose Conditions</h4>
+          <ul>
+            <li>Timer expires</li>
+            <li>Two or more KPIs drop below 30</li>
+          </ul>
+          <h4>Pro Tips</h4>
+          <ul>
+            <li>Short-term savings can erode Tech Health.</li>
+            <li>Resilience investments pay off later.</li>
+            <li>Keep red zones rare and brief.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="intro-cta">
+        <button class="ghost" id="practiceBtn" title="Practice 1 Round">Practice 1 Round</button>
+        <button class="primary" id="startBtn" title="Start Game">Start Game</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report -->
+  <div class="overlay" id="reportOverlay" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+    <div class="panel">
+      <h2 id="reportTitle">Your CIO Journey: Completed</h2>
+      <div class="grid cols-5" id="finalGauges"></div>
+      <div style="height:8px"></div>
+      <div class="grid cols-3" id="personaFeedback"></div>
+      <div style="height:12px"></div>
+      <div style="display:flex; gap:10px; justify-content:flex-end">
+        <button class="ghost" id="closeReport">Close</button>
+        <button class="primary" id="replayBtn">Replay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over / Lose -->
+  <div class="overlay" id="gameOverOverlay" role="dialog" aria-modal="true" aria-labelledby="goTitle">
+    <div class="panel">
+      <h2 id="goTitle">You Lose — time ran out or KPIs collapsed</h2>
+      <div class="grid cols-5" id="goGauges"></div>
+      <p id="goNote" style="color:var(--muted)"></p>
+      <div style="display:flex; gap:10px; justify-content:flex-end">
+        <button class="primary" id="goReplay">Try Again</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ---------- Data (Disruptions & Options) ----------
+const DISRUPTIONS = [
+  { id:"r1", title:"Budget Shock", description:"Global recession fears force a 20% IT budget cut.", timerSec:20,
+    options:[
+      { label:"SPM — Cancel low-priority projects", impacts:{ strategicValue:-10, costEfficiency:+10, stakeholderSatisfaction:-5 } },
+      { label:"EA — Consolidate apps & reduce tech debt", impacts:{ techHealth:+10, costEfficiency:+5, stakeholderSatisfaction:-5 } },
+      { label:"Hybrid — Delay innovation & partial rationalization", impacts:{ costEfficiency:+5, techHealth:+5, strategicValue:-5 } }
+    ] },
+  { id:"r2", title:"Regulation: DORA Enforcement", description:"Mandatory resilience testing across critical IT services.", timerSec:20,
+    options:[
+      { label:"SPM — Redirect budget to resilience", impacts:{ riskAndResilience:+15, strategicValue:-10, costEfficiency:-5 } },
+      { label:"EA — Standardize and document systems", impacts:{ techHealth:+10, riskAndResilience:+10, costEfficiency:-5 } },
+      { label:"Hybrid — Delay features and fund compliance", impacts:{ riskAndResilience:+10, techHealth:+5, strategicValue:-5 } }
+    ] },
+  { id:"r3", title:"Legacy Crisis", description:"Core system fails during a peak day; decisions needed now.", timerSec:20,
+    options:[
+      { label:"SPM — Fast-track replacement project", impacts:{ strategicValue:+15, costEfficiency:-15, riskAndResilience:-5 } },
+      { label:"EA — Patch with guardrails", impacts:{ techHealth:+10, riskAndResilience:+5, strategicValue:-10 } },
+      { label:"Hybrid — Start replacement and apply patches", impacts:{ strategicValue:+10, techHealth:+5, costEfficiency:-10 } }
+    ] },
+  { id:"r4", title:"Cyberattack: Ransomware", description:"Customer-facing system locked; restore and harden.", timerSec:20,
+    options:[
+      { label:"SPM — Fund new security initiative", impacts:{ riskAndResilience:+15, stakeholderSatisfaction:+10, costEfficiency:-10 } },
+      { label:"EA — Strengthen controls & eliminate shadow IT", impacts:{ techHealth:+15, riskAndResilience:+10, strategicValue:-5 } },
+      { label:"Hybrid — Tools and standards", impacts:{ riskAndResilience:+10, techHealth:+10, costEfficiency:-10 } }
+    ] },
+  { id:"r5", title:"Strategic Pivot: Sustainability", description:"CEO mandates ESG alignment across portfolios.", timerSec:20,
+    options:[
+      { label:"SPM — Reprioritize to green initiatives", impacts:{ strategicValue:+15, costEfficiency:-10, stakeholderSatisfaction:+5 } },
+      { label:"EA — Apply sustainability design standards", impacts:{ techHealth:+10, riskAndResilience:+10, costEfficiency:-5 } },
+      { label:"Hybrid — Launch few green projects + standards", impacts:{ strategicValue:+10, techHealth:+5, costEfficiency:-5 } }
+    ] },
+  { id:"r6", title:"M&A Integration", description:"Acquire fintech; integrate within 6 months.", timerSec:20,
+    options:[
+      { label:"SPM — Absorb projects as-is", impacts:{ strategicValue:+15, techHealth:-15, riskAndResilience:-10, stakeholderSatisfaction:+5 } },
+      { label:"EA — Rationalize and integrate deliberately", impacts:{ techHealth:+15, riskAndResilience:+10, strategicValue:-10, stakeholderSatisfaction:-5 } },
+      { label:"Hybrid — Selective integration and retire duplicates", impacts:{ strategicValue:+10, techHealth:+10, costEfficiency:-5, stakeholderSatisfaction:-5 } }
+    ] },
+];
+
+// ---------- Persona Feedback Rules ----------
+const FEEDBACK = {
+  weights:{
+    Strategy:{ strategicValue:.40, stakeholderSatisfaction:.30, costEfficiency:.15, riskAndResilience:.10, techHealth:.05 },
+    Architect:{ techHealth:.45, riskAndResilience:.35, costEfficiency:.10, strategicValue:.05, stakeholderSatisfaction:.05 },
+    Portfolio:{ costEfficiency:.40, stakeholderSatisfaction:.25, riskAndResilience:.20, strategicValue:.10, techHealth:.05 }
+  },
+  core:{
+    Strategy:{
+      Excellent:"You protected competitive momentum and stakeholder trust—strategy is landing.",
+      Strong:"Strong strategic progress with visible stakeholder support.",
+      Stable:"Direction is sound, but impact feels moderate—consider sharper bets.",
+      AtRisk:"Strategy signal is fading—reprioritize to restore momentum.",
+      Critical:"Strategic position has eroded—urgent refocus on value creation."
+    },
+    Architect:{
+      Excellent:"Standards held firm; tech health and resilience improved materially.",
+      Strong:"Architecture posture is solid; risks are controlled.",
+      Stable:"Foundations are serviceable—address hotspots before they spread.",
+      AtRisk:"Fragility is emerging—fund remediation and enforce guardrails.",
+      Critical:"Architecture instability—stop-the-bleed actions required now."
+    },
+    Portfolio:{
+      Excellent:"Execution was efficient and well-received—delivery cadence is healthy.",
+      Strong:"Good throughput with manageable trade-offs.",
+      Stable:"Delivery is steady—optimize cost-to-value to accelerate.",
+      AtRisk:"Throughput under pressure—rebalance scope and capacity.",
+      Critical:"Portfolio flow is stalling—reset plan to recover execution."
+    }
+  },
+  triggers:[
+    {key:'strategicValue', text:"Innovation pipeline is weakening."},
+    {key:'costEfficiency', text:"Run costs are constraining execution."},
+    {key:'riskAndResilience', text:"Operational resilience exposure is rising."},
+    {key:'techHealth', text:"Architecture debt threatens stability."},
+    {key:'stakeholderSatisfaction', text:"Board and customers are losing confidence."}
+  ]
+};
+function bandFromScore(x){ return x>=75?'Excellent':x>=60?'Strong':x>=40?'Stable':x>=30?'AtRisk':'Critical'; }
+
+// ---------- App State ----------
+let state = {
+  round:1,
+  kpi:{ strategicValue:50, costEfficiency:50, riskAndResilience:50, techHealth:50, stakeholderSatisfaction:50 },
+  isGameOver:false, history:[], muted:false, timer:null, remaining:20,
+  roundStartKpi:null, // snapshot for per-round reset
+  selectedOptionIndex:null
+};
+
+// ---------- Sound (WebAudio, no assets) ----------
+let audioCtx; function initAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
+function beep(type='up'){
+  if(state.muted) return; initAudio();
+  const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+  o.type='sine'; o.frequency.value = type==='up'? 880 : type==='down'? 220 : 440;
+  g.gain.value=0.0001; g.gain.linearRampToValueAtTime(0.03, audioCtx.currentTime+0.01);
+  g.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime+0.18);
+  o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+0.2);
+}
+function tick(isTock=false){
+  if(state.muted) return; initAudio();
+  const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+  o.type='square'; o.frequency.value = isTock? 500 : 650; // subtle difference
+  g.gain.value=0.0001; g.gain.linearRampToValueAtTime(0.02, audioCtx.currentTime+0.005);
+  g.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime+0.12);
+  o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+0.12);
+}
+
+// ---------- DOM Helpers ----------
+const el = sel => document.querySelector(sel);
+const kpiRow = el('#kpiRow'); const timerPill = el('#timerPill'); const roundInfo = el('#roundInfo');
+const disruptionCard = el('#disruptionCard'); const disruptionTitle = el('#disruptionTitle'); const disruptionDesc = el('#disruptionDesc');
+const choicesEl = el('#choices'); const nextBtn = el('#nextBtn'); const restartBtn = el('#restartBtn');
+const muteToggle = el('#muteToggle');
+const reportOverlay = el('#reportOverlay'); const finalGauges = el('#finalGauges');
+const personaFeedback = el('#personaFeedback'); const closeReport = el('#closeReport'); const replayBtn = el('#replayBtn');
+const goOverlay = el('#gameOverOverlay'); const goGauges = el('#goGauges'); const goReplay = el('#goReplay'); const goNote = el('#goNote');
+
+// ---------- Gauges (SVG) ----------
+function gauge(color, value, label){
+  const pct = Math.max(0, Math.min(100, value));
+  const R = 56, C = 2*Math.PI*R; const o = C * (1 - pct/100);
+  const warn = pct<30? 'crit' : pct<40? 'warn' : '';
+  const aria = `${label} ${pct} percent`;
+  return `<div class="gauge ${warn}" aria-label="${aria}" role="img">
+    <svg viewBox="0 0 140 140" aria-hidden="true">
+      <circle cx="70" cy="70" r="56" stroke="rgba(255,255,255,0.08)" stroke-width="12" fill="none" />
+      <circle cx="70" cy="70" r="56" stroke="${color}" stroke-opacity="0.9" stroke-width="12" fill="none"
+              stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${o}">
+        <animate attributeName="stroke-dashoffset" dur="0.7s" to="${o}" fill="freeze" />
+      </circle>
+    </svg>
+    <div class="val">${pct}</div>
+    <h4>${label}</h4>
+  </div>`;
+}
+function renderKPIs(container, k){
+  container.innerHTML = [
+    gauge(getComputedStyle(document.documentElement).getPropertyValue('--sv'), k.strategicValue, 'Strategic Value'),
+    gauge(getComputedStyle(document.documentElement).getPropertyValue('--ce'), k.costEfficiency, 'Cost Efficiency'),
+    gauge(getComputedStyle(document.documentElement).getPropertyValue('--rr'), k.riskAndResilience, 'Risk and Resilience'),
+    gauge(getComputedStyle(document.documentElement).getPropertyValue('--th'), k.techHealth, 'Tech Health'),
+    gauge(getComputedStyle(document.documentElement).getPropertyValue('--ss'), k.stakeholderSatisfaction, 'Stakeholder Satisfaction')
+  ].join('');
+}
+
+// ---------- Disruption Animation ----------
+function showDisruption(title, desc){
+  disruptionTitle.textContent = title;
+  disruptionDesc.textContent = desc;
+  disruptionCard.classList.remove('show');
+  void disruptionCard.offsetWidth; // reflow
+  disruptionCard.classList.add('show');
+}
+
+// ---------- Render Round & Choices ----------
+function renderRound(){
+  const d = DISRUPTIONS[state.round-1];
+  showDisruption(d.title, d.description);
+  roundInfo.textContent = `Round ${state.round} of ${DISRUPTIONS.length}`;
+  nextBtn.disabled = true;
+  state.roundStartKpi = { ...state.kpi }; // snapshot baseline for this round
+  state.selectedOptionIndex = null;
+
+  // Build tiles (remove SPM/EA/Hybrid prefixes visually)
+  choicesEl.innerHTML = '';
+  d.options.forEach((opt, idx)=>{
+    const display = opt.label.replace(/^(SPM|EA|Hybrid)\s+—\s+/,'');
+    const chips = Object.entries(opt.impacts).map(([k,v])=>{
+      const label = k==='strategicValue'?'Strategic Value': k==='costEfficiency'?'Cost Efficiency': k==='riskAndResilience'?'Risk and Resilience': k==='techHealth'?'Tech Health':'Stakeholder Satisfaction';
+      const cls = v>=0? 'up':'down';
+      return `<span class="chip ${cls}">${label} ${v>=0? '+'+v : v}</span>`
+    }).join('');
+    const card = document.createElement('div');
+    card.className='tile'; card.tabIndex=0; card.setAttribute('role','button'); card.setAttribute('aria-label', display);
+    card.innerHTML = `<h3>${display}</h3><div class="impact">${chips}</div>`;
+    card.addEventListener('click', ()=> selectOption(idx));
+    card.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); selectOption(idx); } });
+    choicesEl.appendChild(card);
+  });
+
+  startTimer(d.timerSec);
+}
+
+// ---------- Timer (tick–tock) ----------
+function startTimer(sec){
+  clearInterval(state.timer); state.remaining = sec; updateTimerUI();
+  let parity=false; // alternate tick/tock
+  state.timer = setInterval(()=>{
+    state.remaining--; updateTimerUI(); tick(parity); parity=!parity;
+    if(state.remaining<=0){ clearInterval(state.timer); loseGame(); }
+  },1000);
+}
+function updateTimerUI(){
+  timerPill.textContent = `⏳ ${state.remaining}s`;
+  timerPill.classList.toggle('warn', state.remaining<=5 && state.remaining>2);
+  timerPill.classList.toggle('crit', state.remaining<=2);
+}
+
+// ---------- Option Selection (multi-try within round) ----------
+function selectOption(i){
+  const d = DISRUPTIONS[state.round-1];
+  const opt = d.options[i]; state.selectedOptionIndex = i;
+  // Reset KPIs to baseline, then apply selected impacts
+  state.kpi = { ...state.roundStartKpi };
+  for(const [k,delta] of Object.entries(opt.impacts)){
+    state.kpi[k] = Math.max(0, Math.min(100, state.kpi[k] + delta));
+  }
+  renderKPIs(kpiRow, state.kpi);
+  const net = Object.values(opt.impacts).reduce((a,b)=>a+b,0); beep(net>=0? 'up':'down');
+  nextBtn.disabled = false; // must click Next to commit and proceed
+
+  // Check for immediate collapse (2 KPIs < 30) even before next
+  const lows = Object.values(state.kpi).filter(v=>v<30).length;
+  if(lows>=2){ clearInterval(state.timer); showGameOver("Game Over — Two or more KPIs fell below 30."); }
+}
+
+// ---------- Navigation ----------
+nextBtn.addEventListener('click', ()=>{
+  clearInterval(state.timer);
+  // If no selection, keep baseline; else KPIs already reflect chosen option
+  if(state.selectedOptionIndex!=null){
+    const d = DISRUPTIONS[state.round-1];
+    state.history.push({ round:state.round, option: d.options[state.selectedOptionIndex].label, after:{...state.kpi} });
+  } else {
+    state.kpi = { ...state.roundStartKpi };
+  }
+  if(state.round < DISRUPTIONS.length){ state.round++; renderRound(); } else { finalizeReport(); }
+});
+
+restartBtn.addEventListener('click', ()=> showIntro());
+replayBtn?.addEventListener('click', ()=> { reportOverlay.classList.remove('show'); resetGame(); });
+closeReport?.addEventListener('click', ()=> reportOverlay.classList.remove('show'));
+goReplay?.addEventListener('click', ()=> { goOverlay.classList.remove('show'); resetGame(); });
+
+muteToggle.addEventListener('click', ()=> toggleMute());
+muteToggle.addEventListener('keydown', e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); toggleMute(); }});
+function toggleMute(){ state.muted = !state.muted; muteToggle.setAttribute('aria-pressed', String(!state.muted)); muteToggle.textContent = state.muted? '🔇 Muted' : '🔊 Sound'; }
+
+function resetGame(){
+  state.round=1; state.kpi={ strategicValue:50, costEfficiency:50, riskAndResilience:50, techHealth:50, stakeholderSatisfaction:50 };
+  state.isGameOver=false; state.history=[]; renderKPIs(kpiRow, state.kpi); renderRound();
+}
+
+// ---------- Lose & Game Over ----------
+function loseGame(){
+  goNote.textContent = `You Lose — time ran out before you clicked Next.`;
+  renderKPIs(goGauges, state.kpi);
+  goOverlay.classList.add('show');
+}
+function showGameOver(note){
+  goNote.textContent = note || `Game Over — Two or more KPIs fell below 30.`;
+  renderKPIs(goGauges, state.kpi);
+  goOverlay.classList.add('show');
+}
+
+// ---------- Report Card ----------
+function finalizeReport(){
+  const SV = state.kpi.strategicValue, CE=state.kpi.costEfficiency, RR=state.kpi.riskAndResilience, TH=state.kpi.techHealth, SS=state.kpi.stakeholderSatisfaction;
+  let badge = '';
+  if((SV+TH)/2>70 && RR>=50) badge='Visionary CIO';
+  else if((RR+TH)/2>70 && SV<60) badge='Compliance Champion';
+  else if(CE>70 && SV<50) badge='Cost Cutter';
+  else if([SV,CE,RR,TH,SS].filter(v=>v<50).length>=2) badge='Firefighter';
+  else badge='CIO';
+
+  renderKPIs(finalGauges, state.kpi);
+  personaFeedback.innerHTML = [
+    personaCard('Head of Strategy', feedbackFor('Strategy', state.kpi), 'var(--sv)'),
+    personaCard('Enterprise Architect', feedbackFor('Architect', state.kpi), 'var(--th)'),
+    personaCard('Portfolio Manager', feedbackFor('Portfolio', state.kpi), 'var(--ce)')
+  ].join('');
+
+  const banner = document.createElement('div');
+  banner.style.marginTop='10px'; banner.style.padding='12px 14px'; banner.style.borderRadius='12px';
+  banner.style.background='linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.04))';
+  banner.style.boxShadow='inset 0 0 0 1px rgba(255,255,255,0.08), 0 10px 30px rgba(0,0,0,0.25)';
+  banner.style.fontWeight='700'; banner.textContent = `Badge: ${badge}`;
+  personaFeedback.parentElement.insertBefore(banner, personaFeedback.nextSibling);
+
+  reportOverlay.classList.add('show');
+}
+function personaCard(title, text, colorVar){
+  return `<div class="card"><h3 style="margin:0 0 6px; color:${getComputedStyle(document.documentElement).getPropertyValue(colorVar)}">${title}</h3><p style="margin:0; color:var(--ink)">${text}</p></div>`
+}
+function feedbackFor(persona, kpi){
+  const w = FEEDBACK.weights[persona];
+  const score = (kpi.strategicValue*(w.strategicValue||0)) + (kpi.stakeholderSatisfaction*(w.stakeholderSatisfaction||0)) + (kpi.costEfficiency*(w.costEfficiency||0)) + (kpi.riskAndResilience*(w.riskAndResilience||0)) + (kpi.techHealth*(w.techHealth||0));
+  const band = bandFromScore(score);
+  let msg = FEEDBACK.core[persona][band];
+  const low = FEEDBACK.triggers.filter(t=> kpi[t.key] < 40).sort((a,b)=> kpi[a.key]-kpi[b.key]).slice(0,2).map(t=> t.text);
+  if(low.length) msg += ' ' + low.join(' ');
+  return msg;
+}
+
+// ---------- Init ----------
+renderKPIs(kpiRow, state.kpi);
+showIntro();
+
+// ---------- Intro Logic ----------
+let practiceMode=false;
+function showIntro(){
+  clearInterval(state.timer);
+  document.getElementById('introScreen').style.display='flex';
+}
+function hideIntro(){
+  document.getElementById('introScreen').style.display='none';
+}
+function startGame(){ practiceMode=false; resetGame(); hideIntro(); }
+function startPractice(){ practiceMode=true; resetGame(); hideIntro(); }
+
+// Practice hook: after one round, show small notice and return to intro
+function maybeEndPractice(){
+  if(!practiceMode) return false;
+  const note = document.createElement('div');
+  note.className='overlay show';
+  note.innerHTML = `
+    <div class="panel">
+      <h2>Practice Complete</h2>
+      <p style="color:var(--muted)">Nice run. Ready for the full game?</p>
+      <div style="display:flex; gap:10px; justify-content:flex-end">
+        <button class="ghost" id="pcancel">Close</button>
+        <button class="primary" id="pstart">Start Game</button>
+      </div>
+    </div>`;
+  document.body.appendChild(note);
+  document.getElementById('pcancel').onclick=()=>{ note.remove(); showIntro(); };
+  document.getElementById('pstart').onclick=()=>{ note.remove(); practiceMode=false; resetGame(); };
+  return true;
+}
+
+// Wire intro CTAs
+const startBtn = document.getElementById('startBtn');
+const practiceBtn = document.getElementById('practiceBtn');
+startBtn.addEventListener('click', startGame);
+practiceBtn.addEventListener('click', startPractice);
+
+</script>
+</body>
+</html>
